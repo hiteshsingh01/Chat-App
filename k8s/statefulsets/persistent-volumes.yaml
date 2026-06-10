@@ -1,0 +1,43 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# PERSISTENT VOLUMES — Actual storage on the node
+#
+# Since your cluster uses storageClass: manual (we saw cms-pvc uses it),
+# we need to create PVs manually first.
+# Then PVCs (from StatefulSet) will bind to these PVs.
+#
+# Flow:
+#   StatefulSet creates PVC → PVC binds to PV → Pod mounts PVC
+# ─────────────────────────────────────────────────────────────────────────────
+
+# MongoDB PV
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mongo-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain    # Data safe rakho even after PVC delete
+  storageClassName: manual
+  hostPath:
+    path: /mnt/data/mongodb               # Path on the actual node
+    type: DirectoryOrCreate
+
+---
+# Redis PV
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: redis-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /mnt/data/redis
+    type: DirectoryOrCreate

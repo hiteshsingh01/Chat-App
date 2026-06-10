@@ -1,0 +1,25 @@
+# ConfigMap stores NON-SENSITIVE configuration
+# Think of it as .env file for Kubernetes
+#
+# What goes in ConfigMap?  → URLs, ports, feature flags, app settings
+# What goes in Secret?     → Passwords, API keys, tokens
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-config
+  namespace: default
+data:
+  # MongoDB connection string (no password here — that's in Secret)
+  MONGO_URI: "mongodb://mongo-0.mongo-headless.default.svc.cluster.local:27017/chatapp"
+  #            ↑ pod name  ↑ headless service  ↑ namespace   ↑ port  ↑ db name
+
+  # Redis connection
+  REDIS_URL: "redis://redis-0.redis-headless.default.svc.cluster.local:6379"
+
+  # Backend port
+  PORT: "5000"
+
+  # Frontend — where backend is accessible from browser
+  VITE_BACKEND_URL: "http://chat.yourdomain.com/api"
+  #                          ↑ Change this to your actual domain

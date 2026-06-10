@@ -1,0 +1,118 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# HEADLESS SERVICE — Required for StatefulSet DNS
+# clusterIP: None = no load balancer, direct pod access
+# Each pod gets: mongo-0.mongo-headless.default.svc.cluster.local
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-headless
+  namespace: default
+spec:
+  clusterIP: None          # ← Makes it Headless
+  selector:
+    app: mongo
+  ports:
+  - port: 27017
+    targetPort: 27017
+
+---
+# ─────────────────────────────────────────────────────────────────────────────
+# REGULAR SERVICE — For app to connect to MongoDB
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-service
+  namespace: default
+spec:
+  selector:
+    app: mongo
+  ports:
+  - port: 27017
+    targetPort: 27017
+
+---
+# ─────────────────────────────────────────────────────────────────────────────
+# STATEFULSET — MongoDB with Persistent Storage
+#
+# Why StatefulSet and not Deployment?
+#   1. Pods get fixed names: mongo-0, mongo-1 (not random)
+#   2. Each pod gets its OWN PVC (data-mongo-0, data-mongo-1)
+#   3. Ordered startup: mongo-0 starts first, then mongo-1
+#   4. Pod restart kare → same PVC re-attach hoti hai → data safe
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+  namespace: default
+spec:
+  serviceName: "mongo-headless"   # Must match Headless Service name above
+  replicas: 1                     # Start with 1, scale later
+  selector:
+    matchLabels:
+      app: mongo
+  template:
+    metadata:
+      labels:
+        app: mongo
+    spec:
+      terminationGracePeriodSeconds: 60    # Give MongoDB 60s to shutdown cleanly
+      containers:
+      - name: mongo
+        image: mongo:6.0
+        ports:
+        - containerPort: 27017
+
+        # ── Environment Variables from Secret ──────────────────────────────
+        env:
+        - name: MONGO_INITDB_ROOT_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: chat-secret       # Secret name
+              key: MONGO_USERNAME     # Key inside secret
+
+        - name: MONGO_INITDB_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: chat-secret
+              key: MONGO_PASSWORD
+
+        # ── Mount PVC to /data/db ──────────────────────────────────────────
+        volumeMounts:
+        - name: mongo-data
+          mountPath: /data/db        # MongoDB stores data here
+
+        # ── Health Checks ──────────────────────────────────────────────────
+        readinessProbe:              # Is pod ready to receive traffic?
+          exec:
+            command: ["mongosh", "--eval", "db.adminCommand('ping')"]
+          initialDelaySeconds: 10
+          periodSeconds: 10
+
+        livenessProbe:               # Is pod still alive?
+          exec:
+            command: ["mongosh", "--eval", "db.adminCommand('ping')"]
+          initialDelaySeconds: 30
+          periodSeconds: 20
+
+        # ── Resource Limits ────────────────────────────────────────────────
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+  # ── PVC Template — Each pod gets its own PVC automatically ────────────────
+  volumeClaimTemplates:
+  - metadata:
+      name: mongo-data              # Creates: data-mongo-0, data-mongo-1...
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: manual      # Change to your storage class
+      resources:
+        requests:
+          storage: 10Gi             # 10GB per MongoDB pod

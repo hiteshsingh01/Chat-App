@@ -1,0 +1,106 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# BACKEND DEPLOYMENT — Stateless Node.js API
+#
+# Why Deployment (not StatefulSet)?
+#   - Backend is stateless — no data stored in pods
+#   - All state is in MongoDB + Redis
+#   - Any pod can handle any request
+#   - Easy to scale: replicas: 3 → 3 identical pods
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-backend
+  namespace: default
+spec:
+  replicas: 2                        # 2 pods — both handle requests
+  selector:
+    matchLabels:
+      app: chat-backend
+  template:
+    metadata:
+      labels:
+        app: chat-backend
+    spec:
+      terminationGracePeriodSeconds: 30
+
+      containers:
+      - name: chat-backend
+        image: your-registry/chat-backend:latest   # ← Change to your image
+        ports:
+        - containerPort: 5000
+
+        # ── ConfigMap env vars (non-sensitive) ─────────────────────────────
+        env:
+        - name: MONGO_URI
+          valueFrom:
+            configMapKeyRef:
+              name: chat-config
+              key: MONGO_URI
+
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: chat-config
+              key: REDIS_URL
+
+        - name: PORT
+          valueFrom:
+            configMapKeyRef:
+              name: chat-config
+              key: PORT
+
+        # ── Secret env vars (sensitive) ────────────────────────────────────
+        - name: MONGO_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: chat-secret
+              key: MONGO_PASSWORD
+
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: chat-secret
+              key: JWT_SECRET
+
+        # ── Health Checks ──────────────────────────────────────────────────
+        readinessProbe:             # Pod ready hone ke baad hi traffic bhejo
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+
+        livenessProbe:              # Pod alive hai? Nahi toh restart karo
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          failureThreshold: 3
+
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "300m"
+
+---
+# ─────────────────────────────────────────────────────────────────────────────
+# BACKEND SERVICE — ClusterIP (internal only)
+# Ingress will route /api/* traffic to this service
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-backend-service
+  namespace: default
+spec:
+  selector:
+    app: chat-backend
+  ports:
+  - port: 5000
+    targetPort: 5000
+  type: ClusterIP
